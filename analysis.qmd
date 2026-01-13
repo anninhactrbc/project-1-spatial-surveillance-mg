@@ -1,0 +1,32 @@
+---
+title: "analysis"
+format: html
+---
+
+---
+title: "Spatial clustering & surveillance vulnerability (Minas Gerais, Brazil)"
+author: "Anna Cecilia T.R.B.Costa"
+format: html
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Executive summary (for decision-makers)
+
+This report demonstrates a reproducible spatial analytics workflow to support risk-based surveillance decisions.
+We map an indicator, test for spatial autocorrelation (Global Moran’s I), and identify local clusters (LISA).
+
+**Note:** The indicator is simulated to keep this repository public and privacy-safe.
+
+## Setup
+
+```{r}
+# install.packages(c("tidyverse","sf","geobr","spdep","classInt"))
+
+library(tidyverse)
+library(sf)
+library(geobr)
+library(spdep)
+library(classInt)

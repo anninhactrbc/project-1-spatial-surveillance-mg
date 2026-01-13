@@ -1,0 +1,10 @@
+```yaml
+project:
+  output-dir: outputs
+
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+    df-print: paged
