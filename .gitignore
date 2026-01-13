@@ -6,3 +6,5 @@
 *.tmp
 .DS_Store
 outputs/
+/.quarto/
+**/*.quarto_ipynb

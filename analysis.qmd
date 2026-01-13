@@ -1,11 +1,7 @@
----
-title: "analysis"
-format: html
----
 
 ---
-title: "Spatial clustering & surveillance vulnerability (Minas Gerais, Brazil)"
-author: "Anna Cecilia T.R.B.Costa"
+title: "Spatial clustering and surveillance vulnerability (Minas Gerais, Brazil)"
+author: "Anna Cecilia T.R.B. Costa"
 format: html
 execute:
   echo: true
@@ -13,16 +9,39 @@ execute:
   message: false
 ---
 
-## Executive summary (for decision-makers)
+## Executive summary (for animal and public health authorities)
 
-This report demonstrates a reproducible spatial analytics workflow to support risk-based surveillance decisions.
-We map an indicator, test for spatial autocorrelation (Global Moran’s I), and identify local clusters (LISA).
+This report presents a reproducible spatial epidemiology workflow designed to support **risk-based surveillance and decision-making** by animal health authorities.
 
-**Note:** The indicator is simulated to keep this repository public and privacy-safe.
+Using municipality-level data, we demonstrate how spatial analysis can be applied to:
+- identify geographic clustering of surveillance indicators,
+- assess the presence of spatial dependence,
+- and highlight priority areas for intensified surveillance and targeted interventions.
+
+Although a simulated indicator is used in this public repository to ensure data privacy, the analytical framework is directly applicable to real surveillance data such as disease incidence, test positivity, or vaccination coverage.  
+The results illustrate how spatial evidence can strengthen surveillance evaluation, resource allocation, and disease control strategies at the territorial level.
+
+
+
+## Analytical approach
+
+The workflow follows four main steps commonly used in surveillance evaluation:
+
+1. Preparation of territorial units and indicators  
+2. Visualization of the spatial distribution of the indicator  
+3. Assessment of global spatial autocorrelation (Moran’s I)  
+4. Identification of local clusters using Local Indicators of Spatial Association (LISA)
+
+All analyses are conducted using **reproducible R-based workflows**, allowing transparent updates as new data become available.
+
+
+
+## Setup
 
 ## Setup
 
 ```{r}
+# Install packages if needed
 # install.packages(c("tidyverse","sf","geobr","spdep","classInt"))
 
 library(tidyverse)
@@ -30,3 +49,166 @@ library(sf)
 library(geobr)
 library(spdep)
 library(classInt)
+```
+
+## Data checks and preparation
+
+Before producing maps or spatial statistics, we ensure:
+- the geometry is valid,
+- the coordinate reference system (CRS) is consistent,
+- and there are no missing territorial identifiers.
+
+
+```{r}
+# Basic reproducibility info
+sessionInfo()
+
+# Safety options for sf (helps with some geometry edge cases)
+sf::sf_use_s2(FALSE)
+```
+## Spatial units: municipalities of Minas Gerais
+
+Administrative boundaries for municipalities in Minas Gerais were obtained from public sources using the `geobr` package.
+
+```{r}
+mg_muni <- read_municipality(code_muni = "MG", year = 2020) |>
+  st_transform(4674) |>
+  select(code_muni, name_muni, geom = geom)
+
+# Basic checks
+stopifnot(nrow(mg_muni) > 0)
+anyNA(mg_muni$code_muni)
+```
+##Surveillance indicator (simulated)
+
+To keep this repository public and privacy-safe, we generate a simulated indicator that contains mild spatial structure.
+In applied settings, replace indicator with a real surveillance metric (incidence, positivity, vaccination coverage, etc.).
+```{r}
+set.seed(123)
+
+# Neighbors and spatial weights
+
+nb <- poly2nb(mg_muni$geom, queen = TRUE)
+lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
+
+# Create a simulated indicator with spatial signal:
+
+# random noise + spatial lag component, then standardize
+
+x0 <- rnorm(nrow(mg_muni))
+x_lag <- lag.listw(lw, x0, zero.policy = TRUE)
+
+mg <- mg_muni |>
+mutate(
+indicator = as.numeric(scale(0.7 * x0 + 0.6 * x_lag)[,1])
+)
+
+summary(mg$indicator)
+```
+##Map: spatial distribution of the indicator
+
+```{r}
+
+# Quantile bins for readable mapping
+
+brks <- classIntervals(mg$indicator, n = 5, style = "quantile")$brks
+
+ggplot(mg) +
+geom_sf(aes(fill = indicator), linewidth = 0.05) +
+labs(
+title = "Spatial distribution of the surveillance indicator (simulated)",
+subtitle = "Municipalities of Minas Gerais, Brazil",
+fill = "Indicator\n(standardized)"
+) +
+theme_classic()
+
+
+```
+
+##Global spatial autocorrelation (Moran’s I)
+
+```{r}
+moran_global <- moran.test(mg$indicator, lw, zero.policy = TRUE)
+moran_global
+
+```
+
+
+###Interpretation (guidance):
+
+A positive *Moran’s I* suggests that municipalities with similar indicator values tend to be near each other (spatial clustering).
+
+A *small p-value* supports evidence of spatial dependence, indicating that spatially informed prioritization may be appropriate.
+
+## Local clusters (LISA)
+
+Local Moran’s I is used to classify municipalities into hotspot/coldspot patterns:
+
+*High-High* (hotspot): high values surrounded by high values
+*Low-Low* (coldspot): low surrounded by low
+*High-Low / Low-High*: spatial outliers
+
+
+```{r}
+local <- spdep::localmoran(mg$indicator, lw, zero.policy = TRUE)
+
+mg_lisa <- mg |>
+mutate(
+Ii = local[, "Ii"],
+p_value = local[, "Pr(z != E(Ii))"]
+)
+
+# Spatial lag for quadrant classification
+
+lag_x <- lag.listw(lw, mg$indicator, zero.policy = TRUE)
+
+mg_lisa <- mg_lisa |>
+mutate(
+x = indicator,
+lx = as.numeric(lag_x),
+sig = p_value < 0.05,
+cluster = case_when(
+sig & x >= 0 & lx >= 0 ~ "High-High (hotspot)",
+sig & x <  0 & lx <  0 ~ "Low-Low (coldspot)",
+sig & x >= 0 & lx <  0 ~ "High-Low (outlier)",
+sig & x <  0 & lx >= 0 ~ "Low-High (outlier)",
+TRUE ~ "Not significant"
+)
+)
+
+table(mg_lisa$cluster)
+
+```
+
+##LISA cluster map (p < 0.05)
+
+```{r}
+
+ggplot(mg_lisa) +
+geom_sf(aes(fill = cluster), linewidth = 0.05) +
+  scale_fill_manual(name="LISA", values=c("High-High (hotspot)"="red", "High-Low (outlier)"="lightpink", "Low-High (outlier)"= "lightblue", "Low-Low (coldspot)"="blue"))+
+labs(
+title = "LISA cluster map (p < 0.05)",
+subtitle = "Hotspots and coldspots can support risk-based prioritization"
+) +
+theme_minimal() +
+theme(legend.title = element_blank())
+
+```
+
+
+##Implications for surveillance (example decision notes)
+
+*Hotspots* (High-High): candidate areas for intensified surveillance, targeted testing, and field investigation to understand drivers of elevated risk.
+
+*Coldspots* (Low-Low): areas with consistently low values; maintain baseline surveillance while checking for under-detection or reporting differences.
+
+*Spatial outliers*: municipalities that differ from neighbors; may reflect local practices, reporting variability, or specific risk factors worth investigating.
+
+##Recommendations (example)
+
+Prioritize municipalities classified as High-High for short-term surveillance intensification (e.g., targeted testing, outreach, active case finding).
+
+For Low-Low clusters, validate whether low values reflect true low risk versus limited detection capacity or reporting delays.
+
+Investigate outliers to identify local factors (management practices, access, reporting) that may be actionable in control programs.
