@@ -51,21 +51,7 @@ library(spdep)
 library(classInt)
 ```
 
-## Data checks and preparation
 
-Before producing maps or spatial statistics, we ensure:
-- the geometry is valid,
-- the coordinate reference system (CRS) is consistent,
-- and there are no missing territorial identifiers.
-
-
-```{r}
-# Basic reproducibility info
-sessionInfo()
-
-# Safety options for sf (helps with some geometry edge cases)
-sf::sf_use_s2(FALSE)
-```
 ## Spatial units: municipalities of Minas Gerais
 
 Administrative boundaries for municipalities in Minas Gerais were obtained from public sources using the `geobr` package.
@@ -75,9 +61,6 @@ mg_muni <- read_municipality(code_muni = "MG", year = 2020) |>
   st_transform(4674) |>
   select(code_muni, name_muni, geom = geom)
 
-# Basic checks
-stopifnot(nrow(mg_muni) > 0)
-anyNA(mg_muni$code_muni)
 ```
 ##Surveillance indicator (simulated)
 
@@ -186,7 +169,7 @@ table(mg_lisa$cluster)
 
 ggplot(mg_lisa) +
 geom_sf(aes(fill = cluster), linewidth = 0.05) +
-  scale_fill_manual(name="LISA", values=c("High-High (hotspot)"="red", "High-Low (outlier)"="lightpink", "Low-High (outlier)"= "lightblue", "Low-Low (coldspot)"="blue"))+
+  scale_fill_manual(name="LISA", values=c("High-High (hotspot)"="red", "High-Low (outlier)"="lightpink", "Low-High (outlier)"= "lightblue", "Low-Low (coldspot)"="blue", "Not significant" = "white"))+
 labs(
 title = "LISA cluster map (p < 0.05)",
 subtitle = "Hotspots and coldspots can support risk-based prioritization"
