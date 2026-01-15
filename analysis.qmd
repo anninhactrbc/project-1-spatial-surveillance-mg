@@ -9,7 +9,7 @@ execute:
   message: false
 ---
 
-## Executive summary (for animal and public health authorities)
+## Executive summary
 
 This report presents a reproducible spatial epidemiology workflow designed to support **risk-based surveillance and decision-making** by animal health authorities.
 
@@ -34,10 +34,6 @@ The workflow follows four main steps commonly used in surveillance evaluation:
 
 All analyses are conducted using **reproducible R-based workflows**, allowing transparent updates as new data become available.
 
-
-
-## Setup
-
 ## Setup
 
 ```{r}
@@ -57,12 +53,12 @@ library(classInt)
 Administrative boundaries for municipalities in Minas Gerais were obtained from public sources using the `geobr` package.
 
 ```{r}
-mg_muni <- read_municipality(code_muni = "MG", year = 2020) |>
-  st_transform(4674) |>
+mg_muni <- read_municipality(code_muni = "MG", year = 2020) %>%
+  st_transform(4674) %>%
   select(code_muni, name_muni, geom = geom)
 
 ```
-##Surveillance indicator (simulated)
+## Surveillance indicator (simulated)
 
 To keep this repository public and privacy-safe, we generate a simulated indicator that contains mild spatial structure.
 In applied settings, replace indicator with a real surveillance metric (incidence, positivity, vaccination coverage, etc.).
@@ -81,14 +77,14 @@ lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
 x0 <- rnorm(nrow(mg_muni))
 x_lag <- lag.listw(lw, x0, zero.policy = TRUE)
 
-mg <- mg_muni |>
+mg <- mg_muni %>%
 mutate(
 indicator = as.numeric(scale(0.7 * x0 + 0.6 * x_lag)[,1])
 )
 
 summary(mg$indicator)
 ```
-##Map: spatial distribution of the indicator
+## Map: spatial distribution of the indicator
 
 ```{r}
 
@@ -108,7 +104,7 @@ theme_classic()
 
 ```
 
-##Global spatial autocorrelation (Moran’s I)
+## Global spatial autocorrelation (Moran’s I)
 
 ```{r}
 moran_global <- moran.test(mg$indicator, lw, zero.policy = TRUE)
@@ -117,11 +113,12 @@ moran_global
 ```
 
 
-###Interpretation (guidance):
+## Interpretation:
 
 A positive *Moran’s I* suggests that municipalities with similar indicator values tend to be near each other (spatial clustering).
 
 A *small p-value* supports evidence of spatial dependence, indicating that spatially informed prioritization may be appropriate.
+
 
 ## Local clusters (LISA)
 
@@ -135,7 +132,7 @@ Local Moran’s I is used to classify municipalities into hotspot/coldspot patte
 ```{r}
 local <- spdep::localmoran(mg$indicator, lw, zero.policy = TRUE)
 
-mg_lisa <- mg |>
+mg_lisa <- mg %>%
 mutate(
 Ii = local[, "Ii"],
 p_value = local[, "Pr(z != E(Ii))"]
@@ -145,7 +142,7 @@ p_value = local[, "Pr(z != E(Ii))"]
 
 lag_x <- lag.listw(lw, mg$indicator, zero.policy = TRUE)
 
-mg_lisa <- mg_lisa |>
+mg_lisa <- mg_lisa %>%
 mutate(
 x = indicator,
 lx = as.numeric(lag_x),
@@ -163,7 +160,43 @@ table(mg_lisa$cluster)
 
 ```
 
-##LISA cluster map (p < 0.05)
+```{r}
+# Key findings summary (auto-generated)
+stopifnot(exists("moran_global"))
+stopifnot(exists("mg_lisa"))
+
+n_total <- nrow(mg_lisa)
+n_hot   <- sum(mg_lisa$cluster == "High-High (hotspot)")
+n_cold  <- sum(mg_lisa$cluster == "Low-Low (coldspot)")
+n_out   <- sum(mg_lisa$cluster %in% c("High-Low (outlier)", "Low-High (outlier)"))
+n_ns    <- sum(mg_lisa$cluster == "Not significant")
+
+# Moran's I (robust extraction)
+moran_i <- as.numeric(moran_global$estimate[1])
+moran_p <- as.numeric(moran_global$p.value)
+
+key_findings <- tibble::tibble(
+  metric = c(
+    "Municipalities",
+    "Hotspots (High-High)",
+    "Coldspots (Low-Low)",
+    "Outliers (HL/LH)",
+    "Not significant",
+    "Global Moran's I",
+    "Moran's I p-value"
+  ),
+  value = c(
+    n_total, n_hot, n_cold, n_out, n_ns,
+    round(moran_i, 3), signif(moran_p, 3)
+  )
+)
+
+key_findings
+
+
+```
+
+## LISA cluster map (p < 0.05)
 
 ```{r}
 
@@ -180,7 +213,31 @@ theme(legend.title = element_blank())
 ```
 
 
-##Implications for surveillance (example decision notes)
+## Priority table for surveillance planning
+
+```{r}
+
+priority_table <- mg_lisa %>%
+  st_drop_geometry() %>%
+  mutate(
+    priority = case_when(
+      cluster == "High-High (hotspot)" ~ 1,
+      cluster %in% c("High-Low (outlier)", "Low-High (outlier)") ~ 2,
+      cluster == "Low-Low (coldspot)" ~ 3,
+      TRUE ~ 4
+    )
+  ) %>%
+  arrange(priority, p_value) %>%
+  select(
+    code_muni, name_muni, cluster, p_value, Ii
+  ) %>%
+  head(20)
+
+priority_table
+
+```
+
+## Implications for surveillance 
 
 *Hotspots* (High-High): candidate areas for intensified surveillance, targeted testing, and field investigation to understand drivers of elevated risk.
 
@@ -188,10 +245,39 @@ theme(legend.title = element_blank())
 
 *Spatial outliers*: municipalities that differ from neighbors; may reflect local practices, reporting variability, or specific risk factors worth investigating.
 
-##Recommendations (example)
+## Recommendations 
 
-Prioritize municipalities classified as High-High for short-term surveillance intensification (e.g., targeted testing, outreach, active case finding).
+1. **Hotspots (High-High):** prioritize active surveillance and targeted testing to verify drivers of elevated risk and support timely control actions (e.g., targeted testing, outreach, active case finding). 
 
-For Low-Low clusters, validate whether low values reflect true low risk versus limited detection capacity or reporting delays.
+2. **Outliers:** conduct rapid field verification to assess whether patterns reflect localized risk factors, reporting practices, or surveillance gaps. Additionally, validate whether low values reflect true low risk versus limited detection capacity or reporting delays.
 
-Investigate outliers to identify local factors (management practices, access, reporting) that may be actionable in control programs.
+3. **Coldspots:** maintain baseline activities while validating detection capacity and reporting completeness to rule out under-ascertainment. Investigate outliers to identify local factors (management practices, access, reporting) that may be actionable in control programs.
+
+4. Update the analysis periodically and track whether priority areas persist over time, supporting **risk-based resource allocation**.
+
+
+## Limitations
+
+This analysis is intended as a **demonstration of a spatial surveillance workflow** rather than a definitive risk assessment.
+
+Key limitations include:
+- The surveillance indicator used in this report is **simulated** to ensure data privacy and public reproducibility; results should therefore be interpreted as illustrative.
+- Analyses are conducted at the **municipal level**, which may mask heterogeneity within municipalities and limit inference at finer spatial scales (e.g., farm or facility level).
+- Spatial autocorrelation methods identify clustering patterns but **do not establish causality**; detected clusters should be interpreted as signals for further investigation rather than direct evidence of underlying drivers.
+- Results are sensitive to data quality, reporting completeness, and the choice of spatial weights, which should be carefully assessed in applied surveillance settings.
+
+Despite these limitations, the workflow provides a robust framework for identifying spatial patterns that can support surveillance evaluation and prioritization.
+
+
+## Next steps
+
+To strengthen the use of spatial analytics in applied surveillance contexts, the following steps are recommended:
+
+1. **Replace the simulated indicator** with routinely collected surveillance data (e.g., incidence, test positivity, vaccination coverage, or composite risk scores).
+2. **Incorporate relevant covariates**, such as animal population size, production systems, accessibility, or socioeconomic indicators, to support multivariable spatial analysis.
+3. **Assess temporal stability** of detected clusters by extending the analysis to multiple time periods, enabling identification of persistent versus transient hotspots.
+4. **Refine spatial scale** where data availability allows (e.g., farm-level or facility-level analyses) to support more targeted interventions.
+5. Integrate spatial outputs into **routine surveillance dashboards or periodic reports**, ensuring continuous use of evidence for risk-based decision-making.
+
+These steps would allow the workflow to move from exploratory spatial analysis toward sustained, evidence-informed planning and evaluation.
+
